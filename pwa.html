@@ -1,0 +1,1759 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>銀髮安心藥管家｜吃藥與回診提醒</title>
+
+  <!-- PWA 支援設定 (iOS Safari 與 Android Chrome) -->
+  <meta name="theme-color" content="#065f46" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="安心藥管家" />
+  <meta name="description" content="專為台灣長輩設計的吃藥提醒、回診通知與藥袋 AI 辨識小幫手" />
+
+  <!-- 內嵌 SVG App 圖示 -->
+  <link id="favicon" rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='42' fill='%23065f46'/%3E%3Ccircle cx='96' cy='96' r='62' fill='%23fef3c7' opacity='0.18'/%3E%3Crect x='76' y='44' width='40' height='104' rx='12' fill='%23ffffff'/%3E%3Crect x='44' y='76' width='104' height='40' rx='12' fill='%23ffffff'/%3E%3C/svg%3E" />
+  <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='42' fill='%23065f46'/%3E%3Crect x='76' y='44' width='40' height='104' rx='12' fill='%23ffffff'/%3E%3Crect x='44' y='76' width='104' height='40' rx='12' fill='%23ffffff'/%3E%3C/svg%3E" />
+
+  <!-- 字體：Inter 與 思源黑體 Noto Sans TC -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;700;800&family=Noto+Sans+TC:wght@500;700;900&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Noto Sans TC"', 'Inter', 'system-ui', 'sans-serif'],
+          },
+          colors: {
+            cream: '#FAF8F5',
+          }
+        }
+      }
+    };
+  </script>
+</head>
+<body class="bg-stone-200 text-stone-900 font-sans antialiased selection:bg-emerald-200">
+
+  <!-- 手機 App 置中容器 -->
+  <div id="app-shell" class="max-w-md mx-auto min-h-screen bg-[#FAF8F5] shadow-2xl relative flex flex-col overflow-x-hidden">
+
+    <!-- 頂部固定導覽列 -->
+    <header class="sticky top-0 z-30 bg-emerald-800 text-white px-4 py-3.5 shadow-md rounded-b-2xl">
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div class="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center text-2xl shrink-0">💊</div>
+          <div class="truncate">
+            <h1 class="text-xl font-black tracking-wide leading-tight truncate">安心藥管家</h1>
+            <p class="text-xs text-emerald-100 font-medium">長輩吃藥與回診好幫手</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <button onclick="openModal('pwa-modal')" class="bg-emerald-700 hover:bg-emerald-600 active:scale-95 transition text-white text-sm font-bold px-3 py-2 rounded-xl border border-emerald-500/50 shadow-sm flex items-center gap-1" aria-label="如何加入手機桌面">
+            <span>📲</span><span>加桌面</span>
+          </button>
+          <button onclick="openSettingsModal()" class="bg-emerald-700 hover:bg-emerald-600 active:scale-95 transition text-white text-sm font-bold px-3 py-2 rounded-xl border border-emerald-500/50 shadow-sm flex items-center gap-1" aria-label="作息與通知設定">
+            <span>⚙️</span><span>設定</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- 即時通知橫幅 (提醒時間到時顯示) -->
+    <div id="active-alarm-banner" class="hidden mx-4 mt-3 bg-amber-100 border-2 border-amber-500 rounded-2xl p-4 shadow-lg">
+      <div class="flex items-start gap-3">
+        <span class="text-3xl shrink-0">🔔</span>
+        <div class="flex-1 min-w-0">
+          <h2 id="alarm-banner-title" class="text-xl font-black text-amber-950">吃藥時間到囉！</h2>
+          <p id="alarm-banner-body" class="text-lg font-bold text-amber-900 mt-1 leading-relaxed"></p>
+          <div class="flex flex-wrap gap-2 mt-3">
+            <button id="alarm-speak-btn" class="bg-amber-600 hover:bg-amber-700 text-white font-bold text-base px-4 py-2.5 rounded-xl shadow">🔊 念給我聽</button>
+            <button onclick="dismissAlarmBanner()" class="bg-white border-2 border-amber-600 text-amber-900 font-bold text-base px-4 py-2.5 rounded-xl">我知道了</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 主內容區 (保留底部導覽空間) -->
+    <main class="flex-1 px-4 pt-4 pb-28 space-y-5">
+
+      <!-- ==================== 分頁一：今日提醒 ==================== -->
+      <section id="tab-today" class="space-y-5">
+        <!-- 今日狀態摘要卡 -->
+        <div class="bg-gradient-to-br from-emerald-800 to-emerald-700 text-white rounded-3xl p-5 shadow-lg">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <p id="today-date-label" class="text-base font-bold text-emerald-100">載入日期中...</p>
+              <h2 class="text-2xl font-black mt-1 tracking-wide">今日服藥與回診</h2>
+            </div>
+            <button onclick="speakTodaySummary()" class="bg-white/20 hover:bg-white/30 active:scale-95 transition text-white font-bold text-base px-3.5 py-2.5 rounded-2xl border border-white/30 shrink-0">
+              🔊 聽今日摘要
+            </button>
+          </div>
+
+          <!-- 下一次吃藥倒數 -->
+          <div id="next-dose-box" class="mt-4 bg-white/15 rounded-2xl p-4 border border-white/20">
+            <p class="text-sm text-emerald-100 font-bold">⏰ 下一次吃藥提醒</p>
+            <p id="next-dose-text" class="text-xl font-black mt-1 text-amber-200">計算中...</p>
+          </div>
+        </div>
+
+        <!-- 醒目回診提醒區 (今日看診前2小時 / 明日回診提早1天) -->
+        <div id="urgent-appointment-container" class="space-y-3"></div>
+
+        <!-- 今日用藥清單 -->
+        <div>
+          <div class="flex items-center justify-between mb-3 px-1">
+            <h3 class="text-xl font-black text-stone-800 flex items-center gap-2">
+              <span>💊</span><span>今天要吃的藥</span>
+            </h3>
+            <span id="today-progress-badge" class="text-sm font-bold bg-emerald-100 text-emerald-900 px-3 py-1 rounded-full">0 / 0 已吃</span>
+          </div>
+          <div id="today-meds-list" class="space-y-4"></div>
+        </div>
+      </section>
+
+      <!-- ==================== 分頁二：拍照建檔 ==================== -->
+      <section id="tab-scan" class="hidden space-y-5">
+        <div class="bg-white rounded-3xl p-5 shadow-md border-2 border-emerald-100 text-center space-y-4">
+          <div class="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-emerald-100 text-4xl">📷</div>
+          <div>
+            <h2 class="text-2xl font-black text-stone-900">拍照自動建檔</h2>
+            <p class="text-lg text-stone-600 font-medium mt-1 leading-relaxed">
+              拍下「醫院藥袋」、「回診單」或上傳「健康存摺截圖」，AI 會自動幫您設好提醒！
+            </p>
+          </div>
+
+          <!-- 隱藏的檔案輸入：相機直接拍 / 相簿選圖 -->
+          <input id="camera-input" type="file" accept="image/*" capture="environment" class="hidden" onchange="handleImageSelected(event)" />
+          <input id="gallery-input" type="file" accept="image/*" class="hidden" onchange="handleImageSelected(event)" />
+
+          <!-- 超大拍照按鈕 -->
+          <button onclick="document.getElementById('camera-input').click()" class="w-full bg-emerald-700 hover:bg-emerald-800 active:scale-[0.98] transition text-white rounded-2xl py-5 px-4 shadow-lg border-b-4 border-emerald-900 flex flex-col items-center justify-center gap-1.5">
+            <span class="text-3xl">📷</span>
+            <span class="text-2xl font-black tracking-wide">拍藥袋 / 回診單 / 健康存摺</span>
+            <span class="text-sm text-emerald-100 font-bold">點這裡開啟手機相機拍照</span>
+          </button>
+
+          <!-- 次要按鈕：相簿選圖（方便上傳健康存摺截圖或電腦測試） -->
+          <button onclick="document.getElementById('gallery-input').click()" class="w-full bg-stone-100 hover:bg-stone-200 active:scale-[0.98] transition text-stone-800 rounded-2xl py-3.5 px-4 border-2 border-stone-300 font-bold text-lg flex items-center justify-center gap-2">
+            <span>🖼️</span><span>從手機相簿選擇照片 / 截圖</span>
+          </button>
+
+          <p class="text-sm text-stone-500 font-medium bg-amber-50 text-amber-900 rounded-xl p-3 border border-amber-200">
+            💡 小提醒：一次拍一張單據，放在光線明亮處拍平，辨識最準確喔！
+          </p>
+        </div>
+
+        <!-- 照片預覽與辨識中狀態 -->
+        <div id="scan-preview-card" class="hidden bg-white rounded-3xl p-4 shadow-md border-2 border-stone-200 space-y-4">
+          <div class="relative rounded-2xl overflow-hidden bg-stone-900">
+            <img id="scan-preview-img" src="" alt="上傳的單據預覽" class="w-full max-h-72 object-contain mx-auto" />
+            <!-- Loading 遮罩 -->
+            <div id="scan-loading-overlay" class="hidden absolute inset-0 bg-emerald-950/80 flex flex-col items-center justify-center p-6 text-center text-white">
+              <div class="w-12 h-12 border-4 border-amber-300 border-t-transparent rounded-full animate-spin mb-3"></div>
+              <p class="text-xl font-black">AI 正在仔細幫您看單據...</p>
+              <p class="text-base text-emerald-100 mt-1">正在讀取藥名、吃法與回診日期，請稍候</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- AI 辨識結果確認卡片容器 -->
+        <div id="scan-result-container" class="hidden space-y-4"></div>
+      </section>
+
+      <!-- ==================== 分頁三：我的藥單與回診 ==================== -->
+      <section id="tab-records" class="hidden space-y-5">
+        <!-- 給醫師看：一鍵用藥總表按鈕 -->
+        <button onclick="openDoctorSummaryModal()" class="w-full bg-amber-500 hover:bg-amber-600 active:scale-[0.98] transition text-stone-950 rounded-2xl py-4 px-5 shadow-lg border-b-4 border-amber-700 flex items-center justify-between">
+          <div class="flex items-center gap-3 text-left">
+            <span class="text-3xl">👨‍⚕️</span>
+            <div>
+              <p class="text-xl font-black leading-tight">給醫師看（一鍵用藥總表）</p>
+              <p class="text-sm font-bold text-amber-950/80 mt-0.5">看診或領藥時，點這裡直接秀給醫師看</p>
+            </div>
+          </div>
+          <span class="text-2xl font-black">➔</span>
+        </button>
+
+        <!-- 子頁籤切換：目前用藥 / 回診清單 -->
+        <div class="grid grid-cols-2 gap-2 bg-stone-200 p-1.5 rounded-2xl">
+          <button id="subtab-btn-meds" onclick="switchRecordsSubtab('meds')" class="py-3 rounded-xl text-lg font-black bg-emerald-800 text-white shadow transition">
+            💊 目前用藥 (<span id="count-meds">0</span>)
+          </button>
+          <button id="subtab-btn-appts" onclick="switchRecordsSubtab('appts')" class="py-3 rounded-xl text-lg font-black text-stone-700 hover:bg-stone-300/60 transition">
+            🏥 回診清單 (<span id="count-appts">0</span>)
+          </button>
+        </div>
+
+        <!-- 目前用藥清單 -->
+        <div id="records-meds-list" class="space-y-4"></div>
+
+        <!-- 回診清單 -->
+        <div id="records-appts-list" class="hidden space-y-4"></div>
+
+        <!-- 醫療免責聲明 -->
+        <div class="bg-stone-100 border border-stone-300 rounded-2xl p-4 text-center">
+          <p class="text-sm font-bold text-stone-600 leading-relaxed">
+            ⚠️ 免責聲明：本系統僅供用藥與回診提醒輔助，不具醫療診斷效力；用藥調整請務必諮詢醫師或藥師。
+          </p>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- 底部三大分頁導覽列 -->
+    <nav class="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-md bg-white border-t-2 border-stone-200 px-2 py-2 z-30 shadow-[0_-4px_20px_rgba(0,0,0,0.08)]">
+      <div class="grid grid-cols-3 gap-2">
+        <button id="nav-today" onclick="switchTab('today')" class="flex flex-col items-center justify-center py-2.5 px-1 rounded-2xl bg-emerald-800 text-white font-black transition">
+          <span class="text-2xl leading-none">🏠</span>
+          <span class="text-base mt-1">今日提醒</span>
+        </button>
+        <button id="nav-scan" onclick="switchTab('scan')" class="flex flex-col items-center justify-center py-2.5 px-1 rounded-2xl text-stone-600 hover:bg-stone-100 font-bold transition">
+          <span class="text-2xl leading-none">📷</span>
+          <span class="text-base mt-1">拍照建檔</span>
+        </button>
+        <button id="nav-records" onclick="switchTab('records')" class="flex flex-col items-center justify-center py-2.5 px-1 rounded-2xl text-stone-600 hover:bg-stone-100 font-bold transition">
+          <span class="text-2xl leading-none">📋</span>
+          <span class="text-base mt-1">我的藥單</span>
+        </button>
+      </div>
+    </nav>
+
+  </div>
+
+  <!-- ==================== 彈窗 1：如何加入手機桌面 (PWA 引導) ==================== -->
+  <div id="pwa-modal" class="hidden fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center p-3">
+    <div class="bg-white w-full max-w-md rounded-3xl p-5 max-h-[90vh] overflow-y-auto shadow-2xl space-y-4">
+      <div class="flex items-center justify-between border-b border-stone-200 pb-3">
+        <h3 class="text-2xl font-black text-emerald-900">📲 把它變成手機 App</h3>
+        <button onclick="closeModal('pwa-modal')" class="w-10 h-10 rounded-full bg-stone-100 text-stone-700 font-black text-xl">✕</button>
+      </div>
+      <p class="text-base font-bold text-stone-700 leading-relaxed">
+        不需要去商店下載！只要 2 個步驟，就能把「安心藥管家」放到手機桌面，以後點圖示就能直接打開：
+      </p>
+
+      <!-- iPhone 步驟 -->
+      <div class="bg-emerald-50 border-2 border-emerald-200 rounded-2xl p-4 space-y-2">
+        <h4 class="text-lg font-black text-emerald-900 flex items-center gap-2"><span>🍎</span> iPhone（使用 Safari 瀏覽器）</h4>
+        <ol class="list-decimal list-inside text-base font-bold text-stone-800 space-y-1.5 leading-relaxed">
+          <li>點一下畫面最下方的「分享按鈕」（正方形中間有個往上箭頭 <span class="inline-block bg-white px-2 py-0.5 rounded border border-stone-300">⬆️</span>）。</li>
+          <li>往下滑找到並點選「<span class="text-emerald-800 underline">加入主畫面</span>」。</li>
+          <li>按右上角「新增」，桌面上就會出現綠色十字圖示囉！</li>
+        </ol>
+      </div>
+
+      <!-- Android 步驟 -->
+      <div class="bg-amber-50 border-2 border-amber-200 rounded-2xl p-4 space-y-2">
+        <h4 class="text-lg font-black text-amber-900 flex items-center gap-2"><span>🤖</span> Android 手機（使用 Chrome 瀏覽器）</h4>
+        <ol class="list-decimal list-inside text-base font-bold text-stone-800 space-y-1.5 leading-relaxed">
+          <li>點一下畫面右上角的三個點點 <span class="inline-block bg-white px-2 py-0.5 rounded border border-stone-300">⋮</span>。</li>
+          <li>點選「<span class="text-amber-900 underline">加到主畫面</span>」或「安裝應用程式」。</li>
+          <li>按下「新增 / 安裝」，就完成囉！</li>
+        </ol>
+      </div>
+
+      <button onclick="closeModal('pwa-modal')" class="w-full bg-emerald-800 text-white font-black text-xl py-4 rounded-2xl shadow">我知道了</button>
+    </div>
+  </div>
+
+  <!-- ==================== 彈窗 2：作息與通知設定 ==================== -->
+  <div id="settings-modal" class="hidden fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center p-3">
+    <div class="bg-white w-full max-w-md rounded-3xl p-5 max-h-[90vh] overflow-y-auto shadow-2xl space-y-5">
+      <div class="flex items-center justify-between border-b border-stone-200 pb-3">
+        <h3 class="text-2xl font-black text-emerald-900">⚙️ 作息與提醒設定</h3>
+        <button onclick="closeModal('settings-modal')" class="w-10 h-10 rounded-full bg-stone-100 text-stone-700 font-black text-xl">✕</button>
+      </div>
+
+      <!-- 通知權限開關 -->
+      <div class="bg-emerald-50 border-2 border-emerald-200 rounded-2xl p-4 space-y-3">
+        <div class="flex items-center justify-between gap-2">
+          <div>
+            <p class="text-lg font-black text-emerald-950">🔔 手機推播通知</p>
+            <p id="notif-status-text" class="text-sm font-bold text-emerald-800 mt-0.5">檢查權限中...</p>
+          </div>
+          <button onclick="requestNotificationPermission()" class="bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-base px-4 py-2.5 rounded-xl shadow shrink-0">開啟通知</button>
+        </div>
+        <button onclick="testAlarmSoundAndVoice()" class="w-full bg-white border-2 border-emerald-600 text-emerald-900 font-bold text-base py-2.5 rounded-xl">
+          🔊 測試吃藥提示音與語音
+        </button>
+      </div>
+
+      <!-- 長輩三餐與睡前作息時間 -->
+      <div class="space-y-3">
+        <h4 class="text-lg font-black text-stone-800">⏰ 調整長輩的服藥時間</h4>
+        <div class="grid grid-cols-1 gap-3" id="schedule-inputs-container"></div>
+      </div>
+
+      <!-- 操作按鈕 -->
+      <div class="space-y-2.5 pt-2">
+        <button onclick="saveSettings()" class="w-full bg-emerald-800 hover:bg-emerald-900 text-white font-black text-xl py-4 rounded-2xl shadow">✅ 儲存時間設定</button>
+        <button onclick="openConfirmModal('確定要重設為範例資料嗎？這會清除您目前新增的藥單與回診單。', resetDemoData)" class="w-full bg-stone-100 hover:bg-stone-200 text-stone-700 font-bold text-base py-3 rounded-2xl border border-stone-300">
+          🔄 恢復預設範例資料
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 彈窗 3：給醫師看（全螢幕高對比用藥總表） ==================== -->
+  <div id="doctor-modal" class="hidden fixed inset-0 z-50 bg-white overflow-y-auto">
+    <div class="max-w-md mx-auto min-h-screen flex flex-col">
+      <div class="sticky top-0 bg-stone-900 text-white px-4 py-4 flex items-center justify-between shadow-md z-10">
+        <div>
+          <h2 class="text-2xl font-black">👨‍⚕️ 病患目前用藥總表</h2>
+          <p class="text-sm text-stone-300 font-bold">供醫師／藥師看診核對使用</p>
+        </div>
+        <button onclick="closeModal('doctor-modal')" class="bg-white text-stone-900 font-black text-lg px-4 py-2 rounded-xl">關閉</button>
+      </div>
+      <div id="doctor-summary-content" class="p-4 space-y-4 flex-1 bg-stone-50"></div>
+      <div class="p-4 bg-stone-100 border-t border-stone-300 text-center">
+        <p class="text-sm font-bold text-stone-600">資料來源：安心藥管家（由使用者拍照建檔，僅供醫療人員參考）</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 彈窗 4：重複用藥與間隔用藥溫和警示 ==================== -->
+  <div id="interaction-modal" class="hidden fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+    <div class="bg-amber-50 border-4 border-amber-500 w-full max-w-md rounded-3xl p-5 max-h-[90vh] overflow-y-auto shadow-2xl space-y-4">
+      <div class="flex items-center gap-3">
+        <span class="text-4xl">⚠️</span>
+        <div>
+          <h3 class="text-2xl font-black text-amber-950">貼心用藥安全提醒</h3>
+          <p class="text-sm font-bold text-amber-800">系統偵測到需請醫師／藥師確認的項目</p>
+        </div>
+      </div>
+
+      <div id="interaction-modal-body" class="bg-white rounded-2xl p-4 border-2 border-amber-200 space-y-3 text-lg font-bold text-stone-800 leading-relaxed"></div>
+
+      <div class="bg-amber-100/80 rounded-xl p-3 text-sm font-bold text-amber-950">
+        🩺 請放心，<strong>千萬不要自己突然停藥</strong>！下次看診或領藥時，把這張畫面拿給醫師或藥師確認就好囉。
+      </div>
+
+      <div class="flex flex-col gap-2.5">
+        <button id="interaction-speak-btn" class="w-full bg-amber-600 hover:bg-amber-700 text-white font-black text-xl py-3.5 rounded-2xl shadow">🔊 聽語音說明</button>
+        <button onclick="closeModal('interaction-modal')" class="w-full bg-emerald-800 hover:bg-emerald-900 text-white font-black text-xl py-4 rounded-2xl shadow">✅ 我知道了，回診時問醫師</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 彈窗 5：通用確認框（取代 confirm()） ==================== -->
+  <div id="confirm-modal" class="hidden fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-sm rounded-3xl p-6 shadow-2xl space-y-5 text-center">
+      <div class="text-4xl">❓</div>
+      <p id="confirm-modal-msg" class="text-xl font-black text-stone-900 leading-relaxed"></p>
+      <div class="grid grid-cols-2 gap-3">
+        <button onclick="closeModal('confirm-modal')" class="bg-stone-200 text-stone-800 font-black text-lg py-3.5 rounded-2xl">取消</button>
+        <button id="confirm-modal-ok" class="bg-red-600 text-white font-black text-lg py-3.5 rounded-2xl shadow">確定</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 輕量提示吐司 (取代 alert()) -->
+  <div id="toast-box" class="hidden fixed top-20 left-1/2 -translate-x-1/2 z-50 w-[90%] max-w-sm bg-stone-900 text-white text-lg font-bold px-5 py-3.5 rounded-2xl shadow-2xl text-center transition-all"></div>
+
+  <!-- ==================== 應用程式主邏輯 ==================== -->
+  <script>
+    // =========================================================================
+    // 1. 常數、設定與資料結構初始化
+    // =========================================================================
+    const STORAGE_KEYS = {
+      MEDS: 'elder_med_app_meds_v1',
+      APPTS: 'elder_med_app_appts_v1',
+      TAKEN: 'elder_med_app_taken_v1',
+      SCHEDULE: 'elder_med_app_schedule_v1',
+      SNOOZES: 'elder_med_app_snoozes_v1',
+      INIT: 'elder_med_app_initialized_v1'
+    };
+
+    // 預設作息時間表
+    const DEFAULT_SCHEDULE = {
+      breakfast_before: '07:30',
+      breakfast_after: '08:30',
+      lunch_before: '11:30',
+      lunch_after: '12:30',
+      dinner_before: '17:30',
+      dinner_after: '18:30',
+      bedtime: '21:30'
+    };
+
+    // 服藥時段中文名稱與排序
+    const SLOT_META = {
+      breakfast_before: { label: '早餐前', icon: '🌅', order: 1 },
+      breakfast_after:  { label: '早餐後', icon: '🍳', order: 2 },
+      lunch_before:     { label: '午餐前', icon: '☀️', order: 3 },
+      lunch_after:      { label: '午餐後', icon: '🍱', order: 4 },
+      dinner_before:    { label: '晚餐前', icon: '🌆', order: 5 },
+      dinner_after:     { label: '晚餐後', icon: '🍲', order: 6 },
+      bedtime:          { label: '睡前',   icon: '🌙', order: 7 },
+      as_needed:        { label: '需要時', icon: '🩹', order: 8 }
+    };
+
+    // 全域狀態
+    let appState = {
+      meds: [],
+      appts: [],
+      takenLogs: {}, // { 'YYYY-MM-DD': { 'medId__slot': '08:32' } }
+      schedule: { ...DEFAULT_SCHEDULE },
+      snoozes: {},   // { 'medId__slot': timestampMs }
+      currentTab: 'today',
+      recordsSubtab: 'meds',
+      pendingScanResult: null, // 暫存 AI 辨識結果等待確認
+      pendingSelectedSlots: [], // 健康存摺或手動調整的服藥時段
+      triggeredAlarms: new Set() // 避免同一分鐘重複響鈴
+    };
+
+    let confirmCallback = null;
+
+    // 動態註冊 PWA Manifest（讓單一 HTML 檔案也能支援 Android/Chrome PWA 安裝提示）
+    function registerDynamicManifest() {
+      try {
+        const iconSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192"><rect width="192" height="192" rx="42" fill="#065f46"/><rect x="76" y="44" width="40" height="104" rx="12" fill="#ffffff"/><rect x="44" y="76" width="104" height="40" rx="12" fill="#ffffff"/></svg>`;
+        const iconUrl = 'data:image/svg+xml;base64,' + btoa(iconSvg);
+        const manifest = {
+          name: '銀髮安心藥管家｜吃藥與回診提醒',
+          short_name: '安心藥管家',
+          start_url: '.',
+          display: 'standalone',
+          background_color: '#FAF8F5',
+          theme_color: '#065f46',
+          icons: [{ src: iconUrl, sizes: '192x192', type: 'image/svg+xml' }]
+        };
+        const blob = new Blob([JSON.stringify(manifest)], { type: 'application/json' });
+        const link = document.createElement('link');
+        link.rel = 'manifest';
+        link.href = URL.createObjectURL(blob);
+        document.head.appendChild(link);
+      } catch (e) {
+        // 忽略瀏覽器不支援動態 Manifest 的情況
+      }
+    }
+
+    // 取得本地 YYYY-MM-DD 字串
+    function getLocalDateStr(offsetDays = 0) {
+      const d = new Date();
+      d.setDate(d.getDate() + offsetDays);
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    }
+
+    // 格式化顯示日期（含星期）
+    function formatDisplayDate(dateStr) {
+      if (!dateStr) return '未知日期';
+      const parts = dateStr.split('-');
+      if (parts.length !== 3) return dateStr;
+      const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+      const weekdays = ['日', '一', '二', '三', '四', '五', '六'];
+      const rocYear = d.getFullYear() - 1911;
+      return `民國${rocYear}年 ${d.getMonth() + 1}月${d.getDate()}日 (星期${weekdays[d.getDay()]})`;
+    }
+
+    // 建立預設範例資料（1 筆台灣常見降血壓藥 + 1 筆明日心臟內科回診單）
+    function createDemoData() {
+      const todayStr = getLocalDateStr(0);
+      const tomorrowStr = getLocalDateStr(1);
+
+      const demoMeds = [
+        {
+          id: 'demo_med_1',
+          hospital_name: '高雄醫學大學附設醫院',
+          nhi_code: 'BC21571100',
+          drug_name_zh: '脈優錠 5毫克',
+          drug_name_en: 'Norvasc 5mg (Amlodipine)',
+          pharmacology_class: '降血壓藥（鈣離子通道阻斷劑）',
+          appearance: '白色八角形錠劑，一面有刻痕',
+          dosage_per_time: '1顆',
+          frequency_text: '每日一次，早餐後服用',
+          reminder_slots: ['breakfast_after'],
+          days: 28,
+          total_quantity: 28,
+          dispense_date: todayStr,
+          special_warnings: ['不可與葡萄柚或柚子併服', '起床時請放慢動作避免頭暈'],
+          interaction_alert: null
+        }
+      ];
+
+      const demoAppts = [
+        {
+          id: 'demo_appt_1',
+          hospital_name: '高雄醫學大學附設醫院',
+          department: '心臟內科',
+          doctor_name: '陳志明 醫師',
+          appointment_date: tomorrowStr,
+          session: '上午診',
+          suggested_notify_time: `${tomorrowStr} 07:00`,
+          clinic_room: '102診',
+          queue_number: '15號',
+          prep_notes: ['需空腹 8 小時抽血（可喝少量白開水）', '記得攜帶健保卡、藥袋與血壓紀錄本']
+        }
+      ];
+
+      return { demoMeds, demoAppts };
+    }
+
+    // 載入 localStorage
+    function loadState() {
+      try {
+        const isInit = localStorage.getItem(STORAGE_KEYS.INIT);
+        if (!isInit) {
+          const { demoMeds, demoAppts } = createDemoData();
+          appState.meds = demoMeds;
+          appState.appts = demoAppts;
+          appState.takenLogs = {};
+          appState.schedule = { ...DEFAULT_SCHEDULE };
+          appState.snoozes = {};
+          saveState();
+          localStorage.setItem(STORAGE_KEYS.INIT, '1');
+        } else {
+          appState.meds = JSON.parse(localStorage.getItem(STORAGE_KEYS.MEDS) || '[]');
+          appState.appts = JSON.parse(localStorage.getItem(STORAGE_KEYS.APPTS) || '[]');
+          appState.takenLogs = JSON.parse(localStorage.getItem(STORAGE_KEYS.TAKEN) || '{}');
+          appState.schedule = { ...DEFAULT_SCHEDULE, ...JSON.parse(localStorage.getItem(STORAGE_KEYS.SCHEDULE) || '{}') };
+          appState.snoozes = JSON.parse(localStorage.getItem(STORAGE_KEYS.SNOOZES) || '{}');
+        }
+      } catch (e) {
+        console.error('載入資料失敗:', e);
+        const { demoMeds, demoAppts } = createDemoData();
+        appState.meds = demoMeds;
+        appState.appts = demoAppts;
+      }
+    }
+
+    // 儲存 localStorage
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEYS.MEDS, JSON.stringify(appState.meds));
+        localStorage.setItem(STORAGE_KEYS.APPTS, JSON.stringify(appState.appts));
+        localStorage.setItem(STORAGE_KEYS.TAKEN, JSON.stringify(appState.takenLogs));
+        localStorage.setItem(STORAGE_KEYS.SCHEDULE, JSON.stringify(appState.schedule));
+        localStorage.setItem(STORAGE_KEYS.SNOOZES, JSON.stringify(appState.snoozes));
+      } catch (e) {
+        showToast('儲存空間不足，請刪除部分舊紀錄');
+      }
+    }
+
+    function resetDemoData() {
+      const { demoMeds, demoAppts } = createDemoData();
+      appState.meds = demoMeds;
+      appState.appts = demoAppts;
+      appState.takenLogs = {};
+      appState.snoozes = {};
+      appState.schedule = { ...DEFAULT_SCHEDULE };
+      saveState();
+      closeModal('settings-modal');
+      renderAll();
+      showToast('已恢復預設範例資料');
+    }
+
+    // =========================================================================
+    // 2. 語音朗讀 (Web Speech API zh-TW) 與 提示音 (Web Audio API)
+    // =========================================================================
+    function speakText(text) {
+      if (!('speechSynthesis' in window)) {
+        showToast('此瀏覽器不支援語音朗讀功能');
+        return;
+      }
+      try {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(text);
+        utter.lang = 'zh-TW';
+        utter.rate = 0.9; // 略微放慢語速，長輩聽得更清楚
+        utter.pitch = 1.0;
+
+        // 嘗試挑選台灣中文語音
+        const voices = window.speechSynthesis.getVoices();
+        const twVoice = voices.find(v => v.lang.includes('zh-TW') || v.lang.includes('zh_TW'))
+          || voices.find(v => v.lang.includes('zh'));
+        if (twVoice) utter.voice = twVoice;
+
+        window.speechSynthesis.speak(utter);
+        showToast('🔊 正在為您朗讀...');
+      } catch (e) {
+        showToast('語音播放失敗，請檢查手機音量');
+      }
+    }
+
+    // 播放溫和清脆的提醒鈴聲（不依賴外部音檔）
+    function playGentleChime() {
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        const ctx = new AudioCtx();
+        const notes = [523.25, 659.25, 783.99]; // C5, E5, G5 溫暖和弦
+        notes.forEach((freq, idx) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, ctx.currentTime + idx * 0.22);
+          gain.gain.setValueAtTime(0.001, ctx.currentTime + idx * 0.22);
+          gain.gain.exponentialRampToValueAtTime(0.25, ctx.currentTime + idx * 0.22 + 0.05);
+          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + idx * 0.22 + 0.55);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(ctx.currentTime + idx * 0.22);
+          osc.stop(ctx.currentTime + idx * 0.22 + 0.6);
+        });
+      } catch (e) {
+        // 瀏覽器未互動前可能阻擋自動音效
+      }
+    }
+
+    function testAlarmSoundAndVoice() {
+      playGentleChime();
+      setTimeout(() => {
+        speakText('阿公阿嬤您好，這是吃藥提醒測試。提醒您時間到了要記得按時吃藥喔！');
+      }, 650);
+    }
+
+    // =========================================================================
+    // 3. 瀏覽器通知與定時排程檢查
+    // =========================================================================
+    function updateNotificationStatusUI() {
+      const el = document.getElementById('notif-status-text');
+      if (!el) return;
+      if (!('Notification' in window)) {
+        el.textContent = '此瀏覽器不支援系統推播（仍支援畫面大字體提醒）';
+        return;
+      }
+      if (Notification.permission === 'granted') {
+        el.textContent = '✅ 已開啟（時間到會自動彈出通知）';
+      } else if (Notification.permission === 'denied') {
+        el.textContent = '⚠️ 已被封鎖，請至手機瀏覽器設定允許通知';
+      } else {
+        el.textContent = '尚未開啟，建議點右側按鈕啟用';
+      }
+    }
+
+    async function requestNotificationPermission() {
+      if (!('Notification' in window)) {
+        showToast('此裝置瀏覽器不支援系統通知，但開啟網頁時一樣有大字體提醒喔！');
+        return;
+      }
+      try {
+        const perm = await Notification.requestPermission();
+        updateNotificationStatusUI();
+        if (perm === 'granted') {
+          showToast('✅ 已開啟提醒通知！');
+          new Notification('安心藥管家', { body: '通知已開啟，時間到我會準時提醒您！' });
+        } else {
+          showToast('您未允許通知，之後可在設定重新開啟');
+        }
+      } catch (e) {
+        showToast('無法開啟通知權限');
+      }
+    }
+
+    function triggerInAppAndSystemAlarm(title, body, speakMsg) {
+      playGentleChime();
+      const banner = document.getElementById('active-alarm-banner');
+      document.getElementById('alarm-banner-title').textContent = title;
+      document.getElementById('alarm-banner-body').textContent = body;
+      document.getElementById('alarm-speak-btn').onclick = () => speakText(speakMsg || `${title}。${body}`);
+      banner.classList.remove('hidden');
+
+      if ('Notification' in window && Notification.permission === 'granted') {
+        try {
+          new Notification(title, { body });
+        } catch (e) {}
+      }
+    }
+
+    function dismissAlarmBanner() {
+      document.getElementById('active-alarm-banner').classList.add('hidden');
+    }
+
+    // 每 30 秒檢查一次：吃藥時間到、15分鐘稍後提醒到、看診前2小時、回診前1天
+    function checkScheduledReminders() {
+      const now = new Date();
+      const todayStr = getLocalDateStr(0);
+      const tomorrowStr = getLocalDateStr(1);
+      const nowHHMM = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+      const todayTaken = appState.takenLogs[todayStr] || {};
+
+      // 1) 檢查 15 分鐘稍後提醒
+      let snoozeChanged = false;
+      Object.keys(appState.snoozes).forEach(key => {
+        const targetTs = appState.snoozes[key];
+        if (now.getTime() >= targetTs) {
+          const [medId, slot] = key.split('__');
+          const med = appState.meds.find(m => m.id === medId);
+          delete appState.snoozes[key];
+          snoozeChanged = true;
+          if (med && !todayTaken[key]) {
+            const slotLabel = SLOT_META[slot]?.label || '現在';
+            const msg = `${slotLabel}的「${med.drug_name_zh}」15分鐘到囉！每次吃 ${med.dosage_per_time || '醫囑份量'}（外觀：${med.appearance || '請核對藥袋'}）。`;
+            triggerInAppAndSystemAlarm('⏰ 15分鐘再提醒時間到！', msg, msg);
+          }
+        }
+      });
+      if (snoozeChanged) {
+        saveState();
+        renderTodayTab();
+      }
+
+      // 2) 檢查各藥品固定服藥時段
+      appState.meds.forEach(med => {
+        if (!isMedActiveToday(med)) return;
+        (med.reminder_slots || []).forEach(slot => {
+          const slotTime = appState.schedule[slot];
+          if (!slotTime) return;
+          const takenKey = `${med.id}__${slot}`;
+          const alarmKey = `med_${todayStr}_${takenKey}_${nowHHMM}`;
+          if (slotTime === nowHHMM && !todayTaken[takenKey] && !appState.triggeredAlarms.has(alarmKey)) {
+            appState.triggeredAlarms.add(alarmKey);
+            const slotLabel = SLOT_META[slot]?.label || '';
+            const msg = `現在是${slotLabel}（${slotTime}），記得吃「${med.drug_name_zh}」${med.dosage_per_time || ''}，外觀是${med.appearance || '請看藥袋'}。`;
+            triggerInAppAndSystemAlarm(`💊 ${slotLabel}吃藥時間到！`, msg, msg);
+          }
+        });
+      });
+
+      // 3) 檢查今日看診（前2小時提醒）
+      appState.appts.forEach(appt => {
+        if (appt.appointment_date === todayStr) {
+          const notifyTime = (appt.suggested_notify_time || '').split(' ')[1] || getDefaultNotifyTimeForSession(appt.session);
+          const alarmKey = `appt_today_${appt.id}_${nowHHMM}`;
+          if (notifyTime === nowHHMM && !appState.triggeredAlarms.has(alarmKey)) {
+            appState.triggeredAlarms.add(alarmKey);
+            const msg = `再過 2 小時要去【${appt.hospital_name} ${appt.department}】看診（${appt.session} ${appt.clinic_room || ''} ${appt.queue_number || ''}）。${(appt.prep_notes || []).join('、')}`;
+            triggerInAppAndSystemAlarm('🏥 看診前 2 小時提醒！', msg, msg);
+          }
+        }
+        // 4) 明日回診（提早1天，預設早上 09:00 推播提醒）
+        if (appt.appointment_date === tomorrowStr && nowHHMM === '09:00') {
+          const alarmKey = `appt_tmr_${appt.id}_${todayStr}`;
+          if (!appState.triggeredAlarms.has(alarmKey)) {
+            appState.triggeredAlarms.add(alarmKey);
+            const msg = `明天要去【${appt.hospital_name} ${appt.department}】回診（${appt.session}）。提醒您：${(appt.prep_notes || ['記得帶健保卡']).join('、')}`;
+            triggerInAppAndSystemAlarm('📅 明日回診提早提醒', msg, msg);
+          }
+        }
+      });
+
+      // 即時更新首頁倒數
+      if (appState.currentTab === 'today') {
+        updateNextDoseCountdown();
+      }
+    }
+
+    function getDefaultNotifyTimeForSession(session) {
+      if (session && session.includes('下午')) return '12:00';
+      if (session && session.includes('夜')) return '16:30';
+      return '07:00';
+    }
+
+    // 判斷藥品今天是否還在服藥天數內
+    function getRemainingDays(med) {
+      if (!med.dispense_date || !med.days) return null;
+      const start = new Date(med.dispense_date + 'T00:00:00');
+      const today = new Date(getLocalDateStr(0) + 'T00:00:00');
+      const diffDays = Math.floor((today - start) / (1000 * 60 * 60 * 24));
+      return Math.max(0, Number(med.days) - diffDays);
+    }
+
+    function isMedActiveToday(med) {
+      const rem = getRemainingDays(med);
+      return rem === null || rem > 0;
+    }
+
+    // =========================================================================
+    // 4. 分頁渲染：今日提醒、我的藥單、醫師總表
+    // =========================================================================
+    function renderAll() {
+      renderTodayTab();
+      renderRecordsTab();
+    }
+
+    function renderTodayTab() {
+      const todayStr = getLocalDateStr(0);
+      const tomorrowStr = getLocalDateStr(1);
+      document.getElementById('today-date-label').textContent = formatDisplayDate(todayStr);
+
+      // 1) 渲染今日看診 / 明日回診醒目提醒卡
+      const urgentContainer = document.getElementById('urgent-appointment-container');
+      urgentContainer.innerHTML = '';
+
+      const urgentAppts = appState.appts.filter(a => a.appointment_date === todayStr || a.appointment_date === tomorrowStr);
+      urgentAppts.forEach(appt => {
+        const isToday = appt.appointment_date === todayStr;
+        const badgeText = isToday ? '🏥 今日看診提醒（前2小時通知）' : '📅 明日回診提醒（提早1天通知）';
+        const cardStyle = isToday
+          ? 'bg-rose-50 border-rose-500 text-rose-950'
+          : 'bg-amber-50 border-amber-500 text-amber-950';
+        const badgeStyle = isToday
+          ? 'bg-rose-600 text-white'
+          : 'bg-amber-500 text-stone-950';
+        const prepHtml = (appt.prep_notes && appt.prep_notes.length)
+          ? `<div class="mt-3 bg-white/80 rounded-xl p-3 border border-amber-300/70">
+               <p class="text-base font-black text-red-700">📌 看診前注意事項：</p>
+               <ul class="list-disc list-inside text-base font-bold text-stone-800 mt-1 space-y-1">
+                 ${appt.prep_notes.map(n => `<li>${escapeHtml(n)}</li>`).join('')}
+               </ul>
+             </div>`
+          : '';
+        const speakMsg = `${isToday ? '今天' : '明天'}要去${appt.hospital_name}${appt.department}看診，時間是${appt.session}，${appt.clinic_room || ''}${appt.queue_number || ''}。${(appt.prep_notes || []).join('，')}`;
+
+        urgentContainer.innerHTML += `
+          <div class="rounded-3xl border-2 p-4 shadow-md ${cardStyle}">
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <span class="text-sm font-black px-3 py-1 rounded-full ${badgeStyle}">${badgeText}</span>
+              <button onclick="speakText('${escapeJs(speakMsg)}')" class="bg-white border border-stone-300 text-stone-900 font-bold text-sm px-3 py-1.5 rounded-xl shadow-sm">🔊 念給我聽</button>
+            </div>
+            <h3 class="text-2xl font-black mt-2.5">${escapeHtml(appt.hospital_name)} · ${escapeHtml(appt.department)}</h3>
+            <p class="text-lg font-bold mt-1">
+              ${formatDisplayDate(appt.appointment_date)} ｜ ${escapeHtml(appt.session || '')}
+            </p>
+            <p class="text-lg font-bold text-stone-700 mt-0.5">
+              ${appt.doctor_name ? escapeHtml(appt.doctor_name) + ' ｜ ' : ''}${escapeHtml(appt.clinic_room || '')} ${escapeHtml(appt.queue_number || '')}
+            </p>
+            ${prepHtml}
+          </div>
+        `;
+      });
+
+      // 2) 組合今天要吃的藥品時段卡片
+      const doseItems = [];
+      appState.meds.forEach(med => {
+        if (!isMedActiveToday(med)) return;
+        const slots = (med.reminder_slots && med.reminder_slots.length) ? med.reminder_slots : ['breakfast_after'];
+        slots.forEach(slot => {
+          if (!SLOT_META[slot]) return;
+          doseItems.push({
+            med,
+            slot,
+            time: appState.schedule[slot] || '需要時',
+            order: SLOT_META[slot].order
+          });
+        });
+      });
+
+      // 依時段順序排列
+      doseItems.sort((a, b) => a.order - b.order);
+
+      const todayTaken = appState.takenLogs[todayStr] || {};
+      const takenCount = doseItems.filter(item => Boolean(todayTaken[`${item.med.id}__${item.slot}`])).length;
+      document.getElementById('today-progress-badge').textContent = `${takenCount} / ${doseItems.length} 已吃`;
+
+      const medsContainer = document.getElementById('today-meds-list');
+      if (doseItems.length === 0) {
+        medsContainer.innerHTML = `
+          <div class="bg-white rounded-3xl p-6 text-center border-2 border-dashed border-stone-300 space-y-3">
+            <div class="text-5xl">🌿</div>
+            <p class="text-xl font-black text-stone-700">今天目前沒有排定的藥品</p>
+            <p class="text-base font-medium text-stone-500">可以點下方「📷 拍照建檔」拍下藥袋來新增提醒喔！</p>
+            <button onclick="switchTab('scan')" class="bg-emerald-700 text-white font-black text-lg px-6 py-3 rounded-2xl shadow">📷 去拍藥袋</button>
+          </div>
+        `;
+      } else {
+        medsContainer.innerHTML = doseItems.map(item => {
+          const { med, slot, time } = item;
+          const meta = SLOT_META[slot];
+          const takenKey = `${med.id}__${slot}`;
+          const takenTime = todayTaken[takenKey];
+          const isTaken = Boolean(takenTime);
+          const snoozeTs = appState.snoozes[takenKey];
+          const snoozeMins = snoozeTs ? Math.max(1, Math.ceil((snoozeTs - Date.now()) / 60000)) : 0;
+
+          const warningsHtml = (med.special_warnings && med.special_warnings.length)
+            ? `<div class="mt-2.5 bg-amber-50 border border-amber-300 rounded-xl p-2.5 text-base font-bold text-amber-950">
+                 ⚠️ ${med.special_warnings.map(w => escapeHtml(w)).join('；')}
+               </div>`
+            : '';
+
+          const speakMsg = `${meta.label}${time !== '需要時' ? time : ''}要吃的藥是${med.drug_name_zh}，每次吃${med.dosage_per_time || '1顆'}，藥丸外觀是${med.appearance || '請看藥袋'}。${(med.special_warnings || []).join('，')}`;
+
+          return `
+            <div class="rounded-3xl p-5 shadow-md border-2 transition ${isTaken ? 'bg-emerald-50/70 border-emerald-300 opacity-90' : 'bg-white border-stone-200'}">
+              <!-- 時段標頭 + 語音按鈕 -->
+              <div class="flex items-center justify-between gap-2 pb-3 border-b border-stone-200/80">
+                <div class="flex items-center gap-2">
+                  <span class="text-2xl">${meta.icon}</span>
+                  <span class="text-xl font-black ${isTaken ? 'text-emerald-800' : 'text-emerald-900'}">${meta.label}</span>
+                  <span class="text-lg font-black bg-emerald-100 text-emerald-900 px-2.5 py-0.5 rounded-lg">${time}</span>
+                </div>
+                <button onclick="speakText('${escapeJs(speakMsg)}')" class="bg-stone-100 hover:bg-stone-200 active:scale-95 text-stone-900 font-bold text-base px-3 py-2 rounded-xl border border-stone-300 shrink-0">
+                  🔊 念給我聽
+                </button>
+              </div>
+
+              <!-- 藥品主要資訊 -->
+              <div class="mt-3 space-y-1.5">
+                <div class="flex items-start justify-between gap-2">
+                  <h4 class="text-2xl font-black text-stone-900 leading-snug">${escapeHtml(med.drug_name_zh)}</h4>
+                  <span class="bg-emerald-800 text-white text-lg font-black px-3 py-1 rounded-xl shrink-0">每次 ${escapeHtml(med.dosage_per_time || '1顆')}</span>
+                </div>
+                ${med.pharmacology_class ? `<p class="text-base font-bold text-emerald-800">作用：${escapeHtml(med.pharmacology_class)}</p>` : ''}
+                <p class="text-lg font-bold text-stone-700 bg-stone-100 rounded-xl px-3 py-2 mt-2">
+                  🔎 外觀：${escapeHtml(med.appearance || '請核對藥袋外觀')}
+                </p>
+                ${warningsHtml}
+              </div>
+
+              <!-- 互動大按鈕 -->
+              <div class="mt-4 space-y-2.5">
+                ${isTaken ? `
+                  <button onclick="toggleMedTaken('${med.id}', '${slot}')" class="w-full bg-emerald-600 text-white font-black text-xl py-4 rounded-2xl shadow flex items-center justify-center gap-2">
+                    <span>✅</span><span>已於 ${takenTime} 吃完了（點此可取消）</span>
+                  </button>
+                ` : `
+                  <button onclick="toggleMedTaken('${med.id}', '${slot}')" class="w-full bg-emerald-700 hover:bg-emerald-800 active:scale-[0.98] transition text-white font-black text-2xl py-4 rounded-2xl shadow-md border-b-4 border-emerald-900 flex items-center justify-center gap-2">
+                    <span>✅</span><span>我吃完了</span>
+                  </button>
+                  <button onclick="snoozeMed('${med.id}', '${slot}')" class="w-full bg-amber-100 hover:bg-amber-200 active:scale-[0.98] transition text-amber-950 font-black text-lg py-3.5 rounded-2xl border-2 border-amber-400 flex items-center justify-center gap-2">
+                    <span>⏰</span>
+                    <span>${snoozeMins > 0 ? `已設定稍後提醒（約 ${snoozeMins} 分鐘後響）` : '15 分鐘後再提醒'}</span>
+                  </button>
+                `}
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+
+      updateNextDoseCountdown();
+    }
+
+    // 計算距離下一次吃藥倒數
+    function updateNextDoseCountdown() {
+      const el = document.getElementById('next-dose-text');
+      const todayStr = getLocalDateStr(0);
+      const todayTaken = appState.takenLogs[todayStr] || {};
+      const now = new Date();
+      const nowMins = now.getHours() * 60 + now.getMinutes();
+
+      let nextItem = null;
+      let minDiff = Infinity;
+
+      appState.meds.forEach(med => {
+        if (!isMedActiveToday(med)) return;
+        (med.reminder_slots || []).forEach(slot => {
+          const t = appState.schedule[slot];
+          if (!t || todayTaken[`${med.id}__${slot}`]) return;
+          const [hh, mm] = t.split(':').map(Number);
+          const slotMins = hh * 60 + mm;
+          const diff = slotMins - nowMins;
+          if (diff >= -30 && diff < minDiff) { // 包含剛過 30 分鐘內還沒吃的
+            minDiff = diff;
+            nextItem = { med, slot, t, diff };
+          }
+        });
+      });
+
+      if (!nextItem) {
+        el.textContent = appState.meds.length > 0
+          ? '🎉 今天排定的藥都吃完了，好棒！'
+          : '目前沒有排定用藥';
+        return;
+      }
+
+      const slotLabel = SLOT_META[nextItem.slot]?.label || '';
+      if (nextItem.diff <= 0) {
+        el.textContent = `🔔 現在就是 ${slotLabel}（${nextItem.t}），記得吃「${nextItem.med.drug_name_zh}」！`;
+      } else {
+        const hrs = Math.floor(nextItem.diff / 60);
+        const mins = nextItem.diff % 60;
+        const timeStr = hrs > 0 ? `${hrs} 小時 ${mins} 分鐘` : `${mins} 分鐘`;
+        el.textContent = `距離 ${slotLabel}（${nextItem.t}）還有 ${timeStr}`;
+      }
+    }
+
+    function speakTodaySummary() {
+      const todayStr = getLocalDateStr(0);
+      const tomorrowStr = getLocalDateStr(1);
+      const todayTaken = appState.takenLogs[todayStr] || {};
+      let pendingMeds = [];
+
+      appState.meds.forEach(med => {
+        if (!isMedActiveToday(med)) return;
+        (med.reminder_slots || []).forEach(slot => {
+          if (!todayTaken[`${med.id}__${slot}`] && SLOT_META[slot]) {
+            pendingMeds.push(`${SLOT_META[slot].label}吃${med.drug_name_zh}`);
+          }
+        });
+      });
+
+      let msg = `阿公阿嬤您好，今天是${formatDisplayDate(todayStr)}。`;
+      if (pendingMeds.length > 0) {
+        msg += `今天還有${pendingMeds.length}次藥還沒吃：${pendingMeds.join('，')}。`;
+      } else {
+        msg += `今天排定的藥都已經吃完了，非常棒！`;
+      }
+
+      const urgentAppts = appState.appts.filter(a => a.appointment_date === todayStr || a.appointment_date === tomorrowStr);
+      urgentAppts.forEach(a => {
+        msg += `另外提醒您，${a.appointment_date === todayStr ? '今天' : '明天'}要去${a.hospital_name}${a.department}看診。`;
+      });
+
+      speakText(msg);
+    }
+
+    function toggleMedTaken(medId, slot) {
+      const todayStr = getLocalDateStr(0);
+      if (!appState.takenLogs[todayStr]) appState.takenLogs[todayStr] = {};
+      const key = `${medId}__${slot}`;
+
+      if (appState.takenLogs[todayStr][key]) {
+        delete appState.takenLogs[todayStr][key];
+        showToast('已取消服用紀錄');
+      } else {
+        const now = new Date();
+        const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+        appState.takenLogs[todayStr][key] = hhmm;
+        delete appState.snoozes[key];
+        playGentleChime();
+        showToast('✅ 太棒了！已幫您記錄吃藥完成');
+      }
+      saveState();
+      renderTodayTab();
+    }
+
+    function snoozeMed(medId, slot) {
+      const key = `${medId}__${slot}`;
+      appState.snoozes[key] = Date.now() + 15 * 60 * 1000;
+      saveState();
+      renderTodayTab();
+      showToast('⏰ 好的，15 分鐘後我再提醒您吃藥！');
+    }
+
+    // 渲染「我的藥單與回診」分頁
+    function renderRecordsTab() {
+      document.getElementById('count-meds').textContent = appState.meds.length;
+      document.getElementById('count-appts').textContent = appState.appts.length;
+
+      // 1) 藥品清單
+      const medsList = document.getElementById('records-meds-list');
+      if (appState.meds.length === 0) {
+        medsList.innerHTML = `<div class="bg-white rounded-3xl p-6 text-center text-stone-500 font-bold text-lg border border-stone-200">目前沒有儲存任何藥品</div>`;
+      } else {
+        medsList.innerHTML = appState.meds.map(med => {
+          const remDays = getRemainingDays(med);
+          const lowStockBadge = (remDays !== null && remDays <= 5)
+            ? `<span class="inline-block bg-amber-500 text-stone-950 text-sm font-black px-3 py-1 rounded-full mt-1">🔔 剩餘 ${remDays} 天，快吃完記得領藥喔！</span>`
+            : (remDays !== null ? `<span class="inline-block bg-emerald-100 text-emerald-900 text-sm font-bold px-3 py-1 rounded-full mt-1">剩餘約 ${remDays} 天</span>` : '');
+
+          const slotsText = (med.reminder_slots || []).map(s => SLOT_META[s]?.label || s).join('、') || '未設定時段';
+          const interactionBadge = med.interaction_alert
+            ? `<div class="mt-2.5 bg-amber-50 border-2 border-amber-400 rounded-xl p-3 text-base font-bold text-amber-950">
+                 ⚠️ 重複／間隔提醒：${escapeHtml(med.interaction_alert)}
+               </div>`
+            : '';
+
+          return `
+            <div class="bg-white rounded-3xl p-5 shadow-sm border-2 border-stone-200 space-y-2">
+              <div class="flex items-start justify-between gap-2">
+                <div>
+                  <p class="text-sm font-bold text-stone-500">${escapeHtml(med.hospital_name || '未註明醫院')} ${med.nhi_code ? '｜代碼 ' + escapeHtml(med.nhi_code) : ''}</p>
+                  <h4 class="text-2xl font-black text-stone-900 mt-0.5">${escapeHtml(med.drug_name_zh)}</h4>
+                  ${med.drug_name_en ? `<p class="text-sm font-bold text-stone-500">${escapeHtml(med.drug_name_en)}</p>` : ''}
+                </div>
+                <button onclick="openConfirmModal('確定要刪除「${escapeJs(med.drug_name_zh)}」嗎？', () => deleteMed('${med.id}'))" class="bg-red-50 hover:bg-red-100 text-red-700 font-bold text-sm px-3 py-2 rounded-xl border border-red-200 shrink-0">🗑️ 刪除</button>
+              </div>
+              ${lowStockBadge}
+              <div class="text-base font-bold text-stone-700 space-y-1 pt-1">
+                <p>⏰ 服藥時段：<span class="text-emerald-800">${escapeHtml(slotsText)}</span>（每次 ${escapeHtml(med.dosage_per_time || '1顆')}）</p>
+                ${med.pharmacology_class ? `<p>🩺 藥理作用：${escapeHtml(med.pharmacology_class)}</p>` : ''}
+                ${med.appearance ? `<p>🔎 外觀描述：${escapeHtml(med.appearance)}</p>` : ''}
+              </div>
+              ${interactionBadge}
+            </div>
+          `;
+        }).join('');
+      }
+
+      // 2) 回診清單
+      const apptsList = document.getElementById('records-appts-list');
+      if (appState.appts.length === 0) {
+        apptsList.innerHTML = `<div class="bg-white rounded-3xl p-6 text-center text-stone-500 font-bold text-lg border border-stone-200">目前沒有排定任何回診單</div>`;
+      } else {
+        const sortedAppts = [...appState.appts].sort((a, b) => (a.appointment_date || '').localeCompare(b.appointment_date || ''));
+        apptsList.innerHTML = sortedAppts.map(appt => `
+          <div class="bg-white rounded-3xl p-5 shadow-sm border-2 border-stone-200 space-y-2">
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <span class="inline-block bg-emerald-800 text-white text-sm font-black px-3 py-1 rounded-full">${formatDisplayDate(appt.appointment_date)}</span>
+                <h4 class="text-2xl font-black text-stone-900 mt-2">${escapeHtml(appt.hospital_name)} · ${escapeHtml(appt.department)}</h4>
+              </div>
+              <button onclick="openConfirmModal('確定要刪除這筆回診紀錄嗎？', () => deleteAppt('${appt.id}'))" class="bg-red-50 hover:bg-red-100 text-red-700 font-bold text-sm px-3 py-2 rounded-xl border border-red-200 shrink-0">🗑️ 刪除</button>
+            </div>
+            <p class="text-lg font-bold text-stone-700">
+              ${escapeHtml(appt.session || '')} ${appt.doctor_name ? '｜' + escapeHtml(appt.doctor_name) : ''} ${appt.clinic_room ? '｜' + escapeHtml(appt.clinic_room) : ''} ${appt.queue_number ? escapeHtml(appt.queue_number) : ''}
+            </p>
+            ${(appt.prep_notes && appt.prep_notes.length) ? `
+              <div class="bg-amber-50 border border-amber-300 rounded-xl p-3 text-base font-bold text-amber-950">
+                📌 注意事項：${appt.prep_notes.map(n => escapeHtml(n)).join('；')}
+              </div>
+            ` : ''}
+          </div>
+        `).join('');
+      }
+    }
+
+    function deleteMed(id) {
+      appState.meds = appState.meds.filter(m => m.id !== id);
+      saveState();
+      renderAll();
+      showToast('已刪除藥品紀錄');
+    }
+
+    function deleteAppt(id) {
+      appState.appts = appState.appts.filter(a => a.id !== id);
+      saveState();
+      renderAll();
+      showToast('已刪除回診紀錄');
+    }
+
+    // 打開「給醫師看（一鍵用藥總表）」
+    function openDoctorSummaryModal() {
+      const container = document.getElementById('doctor-summary-content');
+      const alerts = appState.meds.filter(m => m.interaction_alert);
+
+      let html = '';
+      if (alerts.length > 0) {
+        html += `
+          <div class="bg-amber-100 border-2 border-amber-500 rounded-2xl p-4 space-y-2">
+            <h3 class="text-xl font-black text-amber-950">⚠️ 系統偵測之重複用藥／交互作用提醒</h3>
+            ${alerts.map(m => `<p class="text-base font-bold text-stone-900">• 【${escapeHtml(m.drug_name_zh)}】${escapeHtml(m.interaction_alert)}</p>`).join('')}
+          </div>
+        `;
+      }
+
+      if (appState.meds.length === 0) {
+        html += `<div class="bg-white rounded-2xl p-6 text-center text-xl font-bold text-stone-600">目前無建檔中之用藥</div>`;
+      } else {
+        html += appState.meds.map((med, idx) => {
+          const slotsText = (med.reminder_slots || []).map(s => SLOT_META[s]?.label || s).join('、');
+          const remDays = getRemainingDays(med);
+          return `
+            <div class="bg-white border-2 border-stone-900 rounded-2xl p-4 space-y-1.5 shadow-sm">
+              <div class="flex items-center justify-between gap-2 border-b border-stone-200 pb-2">
+                <span class="text-xl font-black text-stone-950">${idx + 1}. ${escapeHtml(med.drug_name_zh)}</span>
+                ${med.nhi_code ? `<span class="bg-stone-900 text-white text-sm font-bold px-2.5 py-1 rounded-lg">${escapeHtml(med.nhi_code)}</span>` : ''}
+              </div>
+              ${med.drug_name_en ? `<p class="text-base font-black text-emerald-900">學名／商品名：${escapeHtml(med.drug_name_en)}</p>` : ''}
+              ${med.pharmacology_class ? `<p class="text-base font-bold text-stone-800">藥理分類：${escapeHtml(med.pharmacology_class)}</p>` : ''}
+              <p class="text-base font-bold text-stone-800">用法用量：${escapeHtml(med.frequency_text || slotsText)}（每次 ${escapeHtml(med.dosage_per_time || '1顆')}）</p>
+              <p class="text-sm font-bold text-stone-600">開立院所：${escapeHtml(med.hospital_name || '未註明')} ｜ 開立日：${escapeHtml(med.dispense_date || '未知')} ${remDays !== null ? '｜剩約 ' + remDays + ' 天' : ''}</p>
+            </div>
+          `;
+        }).join('');
+      }
+
+      container.innerHTML = html;
+      openModal('doctor-modal');
+    }
+
+    // =========================================================================
+    // 5. Gemini API 呼叫（含指數退避重試）、視覺辨識與重複用藥分析
+    // =========================================================================
+    const apiKey = ""; // 留空字串，執行環境會自動注入金鑰
+
+    async function callGeminiWithRetry(payload, maxRetries = 4) {
+      const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
+      let delay = 1000;
+
+      for (let attempt = 0; attempt <= maxRetries; attempt++) {
+        try {
+          const response = await fetch(apiUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          });
+
+          if (!response.ok) {
+            if ((response.status === 429 || response.status >= 500) && attempt < maxRetries) {
+              await new Promise(r => setTimeout(r, delay));
+              delay *= 2;
+              continue;
+            }
+            throw new Error(`HTTP ${response.status}`);
+          }
+
+          const result = await response.json();
+          const text = result?.candidates?.[0]?.content?.parts?.[0]?.text;
+          if (!text) throw new Error('Empty AI response');
+          return JSON.parse(text);
+        } catch (err) {
+          if (attempt < maxRetries) {
+            await new Promise(r => setTimeout(r, delay));
+            delay *= 2;
+          } else {
+            throw err;
+          }
+        }
+      }
+    }
+
+    // 壓縮並轉換圖片為 Base64（保持高清晰度同時避免檔案過大）
+    function compressImageToBase64(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          const img = new Image();
+          img.onload = () => {
+            const canvas = document.createElement('canvas');
+            const maxDim = 1500;
+            let w = img.width;
+            let h = img.height;
+            if (w > maxDim || h > maxDim) {
+              if (w > h) {
+                h = Math.round((h * maxDim) / w);
+                w = maxDim;
+              } else {
+                w = Math.round((w * maxDim) / h);
+                h = maxDim;
+              }
+            }
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, w, h);
+            const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+            resolve({
+              dataUrl,
+              base64: dataUrl.split(',')[1],
+              mimeType: 'image/jpeg'
+            });
+          };
+          img.onerror = reject;
+          img.src = e.target.result;
+        };
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+    }
+
+    // 處理拍照或選圖事件
+    async function handleImageSelected(event) {
+      const file = event.target.files?.[0];
+      event.target.value = ''; // 允許重複選同一張圖
+      if (!file) return;
+
+      const previewCard = document.getElementById('scan-preview-card');
+      const previewImg = document.getElementById('scan-preview-img');
+      const loadingOverlay = document.getElementById('scan-loading-overlay');
+      const resultContainer = document.getElementById('scan-result-container');
+
+      try {
+        const { dataUrl, base64, mimeType } = await compressImageToBase64(file);
+        previewImg.src = dataUrl;
+        previewCard.classList.remove('hidden');
+        loadingOverlay.classList.remove('hidden');
+        resultContainer.classList.add('hidden');
+        resultContainer.innerHTML = '';
+
+        // 捲動至預覽圖
+        previewCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+
+        const todayStr = getLocalDateStr(0);
+        const promptText = `你是一位專業、細心且具備同理心的台灣醫療單據辨識助理，專門協助長輩讀取「醫院藥袋」、「回診預約單」與「健康存摺截圖」。
+今天是西元 ${todayStr}。
+
+請嚴格遵守以下規則：
+1. 絕對不猜測：若照片模糊、反光、被手指遮擋，導致關鍵資訊（藥名、用法用量、回診日期）無法辨識，請將 doc_type 設為 "unclear"，並在 elder_friendly_reply 溫柔請長輩重拍。
+2. 日期標準化：台灣單據常使用民國年（例如 115/12/05），請一律轉換為西元年 YYYY-MM-DD（例如 2026-12-05）。若藥袋未寫領藥日，dispense_date 請填 "${todayStr}"。
+3. 服藥時段標準化：將頻率對應至標準代碼陣列（可複選）：breakfast_before, breakfast_after, lunch_before, lunch_after, dinner_before, dinner_after, bedtime, as_needed, unknown。若是健康存摺截圖未寫飯前飯後，請填 ["unknown"]。
+4. 回診單 suggested_notify_time 格式為 "YYYY-MM-DD HH:mm"（上午診預設07:00、下午診預設12:00、夜間診預設16:30）。
+5. 醫療安全原則：不可給予停藥或診斷建議；elder_friendly_reply 請用親切白話的繁體中文寫給長輩看（例如「阿公阿嬤您好！我幫您看好了...」）。`;
+
+        const payload = {
+          contents: [{
+            role: 'user',
+            parts: [
+              { text: promptText },
+              { inlineData: { mimeType, data: base64 } }
+            ]
+          }],
+          generationConfig: {
+            temperature: 0.1,
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: 'OBJECT',
+              properties: {
+                doc_type: { type: 'STRING', enum: ['medicine_bag', 'appointment', 'health_passbook', 'unclear'] },
+                confidence: { type: 'STRING', enum: ['high', 'medium', 'low'] },
+                elder_friendly_reply: { type: 'STRING' },
+                medicine_data: {
+                  type: 'OBJECT',
+                  nullable: true,
+                  properties: {
+                    hospital_name: { type: 'STRING', nullable: true },
+                    nhi_code: { type: 'STRING', nullable: true },
+                    drug_name_zh: { type: 'STRING', nullable: true },
+                    drug_name_en: { type: 'STRING', nullable: true },
+                    pharmacology_class: { type: 'STRING', nullable: true },
+                    appearance: { type: 'STRING', nullable: true },
+                    dosage_per_time: { type: 'STRING', nullable: true },
+                    frequency_text: { type: 'STRING', nullable: true },
+                    reminder_slots: { type: 'ARRAY', items: { type: 'STRING' } },
+                    days: { type: 'INTEGER', nullable: true },
+                    total_quantity: { type: 'INTEGER', nullable: true },
+                    dispense_date: { type: 'STRING', nullable: true },
+                    special_warnings: { type: 'ARRAY', items: { type: 'STRING' } }
+                  }
+                },
+                appointment_data: {
+                  type: 'OBJECT',
+                  nullable: true,
+                  properties: {
+                    hospital_name: { type: 'STRING', nullable: true },
+                    department: { type: 'STRING', nullable: true },
+                    doctor_name: { type: 'STRING', nullable: true },
+                    appointment_date: { type: 'STRING', nullable: true },
+                    session: { type: 'STRING', nullable: true },
+                    suggested_notify_time: { type: 'STRING', nullable: true },
+                    clinic_room: { type: 'STRING', nullable: true },
+                    queue_number: { type: 'STRING', nullable: true },
+                    prep_notes: { type: 'ARRAY', items: { type: 'STRING' } }
+                  }
+                }
+              },
+              required: ['doc_type', 'elder_friendly_reply']
+            }
+          }
+        };
+
+        const parsed = await callGeminiWithRetry(payload);
+        loadingOverlay.classList.add('hidden');
+        renderScanResult(parsed);
+
+      } catch (err) {
+        loadingOverlay.classList.add('hidden');
+        resultContainer.classList.remove('hidden');
+        resultContainer.innerHTML = `
+          <div class="bg-amber-50 border-2 border-amber-400 rounded-3xl p-5 text-center space-y-3">
+            <div class="text-4xl">😥</div>
+            <h3 class="text-xl font-black text-amber-950">辨識暫時沒有成功</h3>
+            <p class="text-base font-bold text-stone-700">可能是網路不穩或照片太暗，請再試一次看看喔！</p>
+            <button onclick="resetScanView()" class="w-full bg-emerald-700 text-white font-black text-xl py-4 rounded-2xl shadow">🔄 重新拍照</button>
+          </div>
+        `;
+      }
+    }
+
+    // 渲染 AI 辨識結果的大字體長輩確認卡
+    function renderScanResult(parsed) {
+      appState.pendingScanResult = parsed;
+      const container = document.getElementById('scan-result-container');
+      container.classList.remove('hidden');
+
+      // 狀況 1：照片模糊 / 無法辨識
+      if (parsed.doc_type === 'unclear') {
+        const reply = parsed.elder_friendly_reply || '阿公阿嬤，這張照片有點糊糊的，麻煩把單子放平、燈光亮一點，再幫我拍一次好嗎？';
+        container.innerHTML = `
+          <div class="bg-amber-50 border-4 border-amber-400 rounded-3xl p-5 shadow-lg space-y-4">
+            <div class="flex items-center justify-between gap-2">
+              <span class="bg-amber-500 text-stone-950 font-black text-base px-3 py-1 rounded-full">📷 需要重拍一張</span>
+              <button onclick="speakText('${escapeJs(reply)}')" class="bg-white border border-amber-400 text-amber-950 font-bold text-base px-3 py-1.5 rounded-xl">🔊 聽語音</button>
+            </div>
+            <p class="text-xl font-black text-stone-900 leading-relaxed">${escapeHtml(reply)}</p>
+            <button onclick="resetScanView()" class="w-full bg-emerald-700 hover:bg-emerald-800 text-white font-black text-xl py-4 rounded-2xl shadow">🔄 好的，我再拍一次</button>
+          </div>
+        `;
+        container.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        return;
+      }
+
+      // 狀況 2：藥袋 或 健康存摺截圖
+      if (parsed.doc_type === 'medicine_bag' || parsed.doc_type === 'health_passbook') {
+        const m = parsed.medicine_data || {};
+        const validSlots = (m.reminder_slots || []).filter(s => SLOT_META[s]);
+        appState.pendingSelectedSlots = [...validSlots];
+        const needsSlotPick = parsed.doc_type === 'health_passbook' || validSlots.length === 0;
+        const typeBadge = parsed.doc_type === 'health_passbook' ? '📱 健康存摺紀錄' : '💊 醫院藥袋辨識完成';
+
+        container.innerHTML = `
+          <div class="bg-white border-4 border-emerald-600 rounded-3xl p-5 shadow-xl space-y-4">
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <span class="bg-emerald-800 text-white font-black text-base px-3.5 py-1 rounded-full">${typeBadge}</span>
+              <button onclick="speakText('${escapeJs(parsed.elder_friendly_reply || '')}')" class="bg-emerald-100 text-emerald-950 font-black text-base px-3.5 py-1.5 rounded-xl border border-emerald-300">🔊 聽語音</button>
+            </div>
+
+            <!-- 白話親切確認句 -->
+            <div class="bg-emerald-50 rounded-2xl p-4 border border-emerald-200">
+              <p class="text-xl font-black text-emerald-950 leading-relaxed">${escapeHtml(parsed.elder_friendly_reply || '我幫您讀好這包藥囉，請確認下面資料對不對：')}</p>
+            </div>
+
+            <!-- 辨識細節 -->
+            <div class="space-y-2 text-lg font-bold text-stone-800">
+              <p>🏥 院所：${escapeHtml(m.hospital_name || '未註明')}</p>
+              <p>💊 藥名：<span class="text-2xl font-black text-stone-950">${escapeHtml(m.drug_name_zh || '未辨識藥名')}</span></p>
+              ${m.drug_name_en ? `<p class="text-base text-stone-500">學名／英文：${escapeHtml(m.drug_name_en)}</p>` : ''}
+              ${m.nhi_code ? `<p class="text-base text-emerald-800">健保代碼：${escapeHtml(m.nhi_code)}</p>` : ''}
+              ${m.pharmacology_class ? `<p>🩺 作用／分類：${escapeHtml(m.pharmacology_class)}</p>` : ''}
+              <p>🔎 外觀：${escapeHtml(m.appearance || '單據未註明')}</p>
+              <p>🥄 用量：每次 ${escapeHtml(m.dosage_per_time || '1顆')}（共 ${m.days || '未註明'} 天）</p>
+              ${(m.special_warnings && m.special_warnings.length) ? `<p class="text-amber-900 bg-amber-50 p-2.5 rounded-xl border border-amber-300">⚠️ ${m.special_warnings.map(w => escapeHtml(w)).join('；')}</p>` : ''}
+            </div>
+
+            <!-- 服藥時段選擇區（健康存摺必選，藥袋亦可微調） -->
+            <div class="bg-stone-50 rounded-2xl p-4 border-2 ${needsSlotPick ? 'border-amber-400 bg-amber-50/60' : 'border-stone-200'} space-y-2.5">
+              <p class="text-lg font-black ${needsSlotPick ? 'text-amber-950' : 'text-stone-800'}">
+                ${needsSlotPick ? '👇 請點選這顆藥要什麼時候吃（可複選）：' : '⏰ 預計提醒時段（可點選調整）：'}
+              </p>
+              <div id="slot-picker-grid" class="grid grid-cols-2 gap-2"></div>
+            </div>
+
+            <!-- 確認與重拍按鈕 -->
+            <div class="space-y-2.5 pt-2">
+              <button id="confirm-save-med-btn" onclick="confirmSaveMedicine()" class="w-full bg-emerald-700 hover:bg-emerald-800 active:scale-[0.98] transition text-white font-black text-2xl py-4 rounded-2xl shadow-lg border-b-4 border-emerald-900">
+                ✅ 正確，開啟提醒
+              </button>
+              <button onclick="resetScanView()" class="w-full bg-stone-200 hover:bg-stone-300 text-stone-800 font-black text-lg py-3.5 rounded-2xl">
+                🔄 不對，重拍一張
+              </button>
+            </div>
+          </div>
+        `;
+        renderSlotPickerButtons();
+        container.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        return;
+      }
+
+      // 狀況 3：回診單
+      if (parsed.doc_type === 'appointment') {
+        const a = parsed.appointment_data || {};
+        container.innerHTML = `
+          <div class="bg-white border-4 border-emerald-600 rounded-3xl p-5 shadow-xl space-y-4">
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <span class="bg-emerald-800 text-white font-black text-base px-3.5 py-1 rounded-full">🏥 回診單辨識完成</span>
+              <button onclick="speakText('${escapeJs(parsed.elder_friendly_reply || '')}')" class="bg-emerald-100 text-emerald-950 font-black text-base px-3.5 py-1.5 rounded-xl border border-emerald-300">🔊 聽語音</button>
+            </div>
+
+            <div class="bg-emerald-50 rounded-2xl p-4 border border-emerald-200">
+              <p class="text-xl font-black text-emerald-950 leading-relaxed">${escapeHtml(parsed.elder_friendly_reply || '我幫您記好回診時間囉，請確認對不對：')}</p>
+            </div>
+
+            <div class="space-y-2 text-lg font-bold text-stone-800">
+              <p>🏥 醫院科別：<span class="text-2xl font-black text-stone-950">${escapeHtml(a.hospital_name || '')} ${escapeHtml(a.department || '')}</span></p>
+              <p>📅 看診日期：<span class="text-emerald-800">${formatDisplayDate(a.appointment_date)}</span></p>
+              <p>🕐 時段診間：${escapeHtml(a.session || '')} ${escapeHtml(a.clinic_room || '')} ${escapeHtml(a.queue_number || '')}</p>
+              ${a.doctor_name ? `<p>👨‍⚕️ 醫師：${escapeHtml(a.doctor_name)}</p>` : ''}
+              ${(a.prep_notes && a.prep_notes.length) ? `<div class="bg-amber-50 border border-amber-300 rounded-xl p-3 text-amber-950">📌 注意事項：${a.prep_notes.map(n => escapeHtml(n)).join('；')}</div>` : ''}
+            </div>
+
+            <div class="space-y-2.5 pt-2">
+              <button onclick="confirmSaveAppointment()" class="w-full bg-emerald-700 hover:bg-emerald-800 active:scale-[0.98] transition text-white font-black text-2xl py-4 rounded-2xl shadow-lg border-b-4 border-emerald-900">
+                ✅ 正確，開啟提醒
+              </button>
+              <button onclick="resetScanView()" class="w-full bg-stone-200 hover:bg-stone-300 text-stone-800 font-black text-lg py-3.5 rounded-2xl">
+                🔄 不對，重拍一張
+              </button>
+            </div>
+          </div>
+        `;
+        container.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }
+
+    function renderSlotPickerButtons() {
+      const grid = document.getElementById('slot-picker-grid');
+      if (!grid) return;
+      grid.innerHTML = Object.keys(SLOT_META).map(slotKey => {
+        const meta = SLOT_META[slotKey];
+        const active = appState.pendingSelectedSlots.includes(slotKey);
+        return `
+          <button type="button" onclick="togglePendingSlot('${slotKey}')" class="py-3 px-3 rounded-xl font-black text-base border-2 transition flex items-center justify-center gap-1.5 ${active ? 'bg-emerald-700 text-white border-emerald-900 shadow' : 'bg-white text-stone-700 border-stone-300'}">
+            <span>${meta.icon}</span><span>${meta.label}</span>
+          </button>
+        `;
+      }).join('');
+    }
+
+    function togglePendingSlot(slotKey) {
+      const idx = appState.pendingSelectedSlots.indexOf(slotKey);
+      if (idx >= 0) {
+        appState.pendingSelectedSlots.splice(idx, 1);
+      } else {
+        appState.pendingSelectedSlots.push(slotKey);
+      }
+      renderSlotPickerButtons();
+    }
+
+    // 確認儲存藥品 + 執行 Gemini 重複用藥與間隔用藥分析
+    async function confirmSaveMedicine() {
+      if (!appState.pendingScanResult?.medicine_data) return;
+      if (appState.pendingSelectedSlots.length === 0) {
+        showToast('請至少點選一個服藥時段喔！');
+        return;
+      }
+
+      const btn = document.getElementById('confirm-save-med-btn');
+      btn.disabled = true;
+      btn.textContent = '⏳ 正在檢查重複用藥與間隔安全...';
+
+      const m = appState.pendingScanResult.medicine_data;
+      const newMed = {
+        id: 'med_' + Date.now(),
+        hospital_name: m.hospital_name || '未註明院所',
+        nhi_code: m.nhi_code || '',
+        drug_name_zh: m.drug_name_zh || '未命名藥品',
+        drug_name_en: m.drug_name_en || '',
+        pharmacology_class: m.pharmacology_class || '',
+        appearance: m.appearance || '',
+        dosage_per_time: m.dosage_per_time || '1顆',
+        frequency_text: m.frequency_text || '',
+        reminder_slots: [...appState.pendingSelectedSlots],
+        days: m.days || 28,
+        total_quantity: m.total_quantity || null,
+        dispense_date: m.dispense_date || getLocalDateStr(0),
+        special_warnings: m.special_warnings || [],
+        interaction_alert: null
+      };
+
+      // 呼叫 Gemini 分析重複用藥、間隔用藥與食物交互作用
+      let riskAnalysis = null;
+      try {
+        riskAnalysis = await analyzeDrugInteractions(newMed, appState.meds);
+        if (riskAnalysis?.has_risk && riskAnalysis.elder_friendly_warning) {
+          newMed.interaction_alert = riskAnalysis.elder_friendly_warning;
+        }
+      } catch (e) {
+        // 若分析失敗不阻擋儲存藥品
+      }
+
+      appState.meds.unshift(newMed);
+      saveState();
+      resetScanView();
+      renderAll();
+      switchTab('today');
+      showToast('✅ 已幫您加入藥單並開啟吃藥提醒！');
+
+      // 若偵測到重複用藥或間隔風險，跳出溫和黃色警示卡片
+      if (riskAnalysis?.has_risk) {
+        showInteractionWarningModal(riskAnalysis);
+      }
+    }
+
+    // Gemini API：重複用藥與間隔用藥分析
+    async function analyzeDrugInteractions(newMed, existingMeds) {
+      const existingSummary = existingMeds.map(m => ({
+        drug_name_zh: m.drug_name_zh,
+        drug_name_en: m.drug_name_en,
+        nhi_code: m.nhi_code,
+        pharmacology_class: m.pharmacology_class,
+        reminder_slots: m.reminder_slots
+      }));
+
+      const prompt = `你是一位親切且謹慎的台灣臨床藥師助理。請協助比對「新加入的藥品」與「長輩目前正在服用的藥品清單」，檢查以下三點：
+1. 是否存在「重複藥理成分 / 同類藥物重複開立」（例如兩家醫院都開降血壓藥、止痛消炎藥、胃藥或相同抗生素）。
+2. 是否存在「需間隔服用」的藥物交互作用（例如胃藥/制酸劑與抗生素、鈣片/鐵劑與甲狀腺素等需間隔2小時）。
+3. 是否有重要的「食物／保健食品」交互作用（例如降血壓/降血脂藥與葡萄柚、抗凝血劑與銀杏/魚油等）。
+
+新加入藥品：${JSON.stringify({
+  drug_name_zh: newMed.drug_name_zh,
+  drug_name_en: newMed.drug_name_en,
+  nhi_code: newMed.nhi_code,
+  pharmacology_class: newMed.pharmacology_class,
+  reminder_slots: newMed.reminder_slots
+})}
+
+目前正在服用的藥品清單：${JSON.stringify(existingSummary)}
+
+嚴格規定：
+- 若完全沒有明顯重複或需特別注意的間隔／食物風險，has_risk 請填 false。
+- 絕對不可以指示長輩「停藥」或「不要吃」，必須溫和提醒「下次看診或領藥時出示給醫師或藥師確認」。
+- elder_friendly_warning 請用長輩聽得懂的溫和繁體中文簡明說明。`;
+
+      const payload = {
+        contents: [{ role: 'user', parts: [{ text: prompt }] }],
+        generationConfig: {
+          temperature: 0.1,
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: 'OBJECT',
+            properties: {
+              has_risk: { type: 'BOOLEAN' },
+              risk_level: { type: 'STRING', enum: ['high', 'medium', 'none'] },
+              duplicate_drugs: { type: 'ARRAY', items: { type: 'STRING' } },
+              spacing_or_interaction_notes: { type: 'ARRAY', items: { type: 'STRING' } },
+              elder_friendly_warning: { type: 'STRING' }
+            },
+            required: ['has_risk', 'elder_friendly_warning']
+          }
+        }
+      };
+
+      return await callGeminiWithRetry(payload, 2);
+    }
+
+    function showInteractionWarningModal(analysis) {
+      const body = document.getElementById('interaction-modal-body');
+      let html = `<p class="text-xl font-black text-amber-950">${escapeHtml(analysis.elder_friendly_warning)}</p>`;
+
+      if (analysis.duplicate_drugs && analysis.duplicate_drugs.length > 0) {
+        html += `<div class="pt-2 border-t border-amber-200"><p class="text-base font-black text-red-700">📌 疑似重複成分／同類藥品：</p><ul class="list-disc list-inside text-base mt-1">${analysis.duplicate_drugs.map(d => `<li>${escapeHtml(d)}</li>`).join('')}</ul></div>`;
+      }
+      if (analysis.spacing_or_interaction_notes && analysis.spacing_or_interaction_notes.length > 0) {
+        html += `<div class="pt-2 border-t border-amber-200"><p class="text-base font-black text-amber-900">⏱️ 間隔用藥／飲食提醒：</p><ul class="list-disc list-inside text-base mt-1">${analysis.spacing_or_interaction_notes.map(n => `<li>${escapeHtml(n)}</li>`).join('')}</ul></div>`;
+      }
+
+      body.innerHTML = html;
+      document.getElementById('interaction-speak-btn').onclick = () => {
+        speakText(`貼心用藥安全提醒。${analysis.elder_friendly_warning}。請放心，千萬不要自己停藥，下次看診或領藥時把這張畫面拿給醫師或藥師確認就好囉。`);
+      };
+      openModal('interaction-modal');
+    }
+
+    // 確認儲存回診單
+    function confirmSaveAppointment() {
+      if (!appState.pendingScanResult?.appointment_data) return;
+      const a = appState.pendingScanResult.appointment_data;
+      const newAppt = {
+        id: 'appt_' + Date.now(),
+        hospital_name: a.hospital_name || '未註明醫院',
+        department: a.department || '門診',
+        doctor_name: a.doctor_name || '',
+        appointment_date: a.appointment_date || getLocalDateStr(7),
+        session: a.session || '上午診',
+        suggested_notify_time: a.suggested_notify_time || `${a.appointment_date || getLocalDateStr(7)} ${getDefaultNotifyTimeForSession(a.session)}`,
+        clinic_room: a.clinic_room || '',
+        queue_number: a.queue_number || '',
+        prep_notes: a.prep_notes || []
+      };
+
+      appState.appts.unshift(newAppt);
+      saveState();
+      resetScanView();
+      renderAll();
+      switchTab('today');
+      showToast('✅ 已幫您記好回診日期，前一天與前兩小時都會提醒您！');
+    }
+
+    function resetScanView() {
+      appState.pendingScanResult = null;
+      appState.pendingSelectedSlots = [];
+      document.getElementById('scan-preview-card').classList.add('hidden');
+      document.getElementById('scan-result-container').classList.add('hidden');
+      document.getElementById('scan-result-container').innerHTML = '';
+    }
+
+    // =========================================================================
+    // 6. 介面導覽、彈窗與設定管理
+    // =========================================================================
+    function switchTab(tabName) {
+      appState.currentTab = tabName;
+      ['today', 'scan', 'records'].forEach(t => {
+        document.getElementById(`tab-${t}`).classList.toggle('hidden', t !== tabName);
+        const navBtn = document.getElementById(`nav-${t}`);
+        if (t === tabName) {
+          navBtn.className = 'flex flex-col items-center justify-center py-2.5 px-1 rounded-2xl bg-emerald-800 text-white font-black transition shadow-sm';
+        } else {
+          navBtn.className = 'flex flex-col items-center justify-center py-2.5 px-1 rounded-2xl text-stone-600 hover:bg-stone-100 font-bold transition';
+        }
+      });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      if (tabName === 'today') renderTodayTab();
+      if (tabName === 'records') renderRecordsTab();
+    }
+
+    function switchRecordsSubtab(sub) {
+      appState.recordsSubtab = sub;
+      const isMeds = sub === 'meds';
+      document.getElementById('records-meds-list').classList.toggle('hidden', !isMeds);
+      document.getElementById('records-appts-list').classList.toggle('hidden', isMeds);
+
+      document.getElementById('subtab-btn-meds').className = isMeds
+        ? 'py-3 rounded-xl text-lg font-black bg-emerald-800 text-white shadow transition'
+        : 'py-3 rounded-xl text-lg font-black text-stone-700 hover:bg-stone-300/60 transition';
+      document.getElementById('subtab-btn-appts').className = !isMeds
+        ? 'py-3 rounded-xl text-lg font-black bg-emerald-800 text-white shadow transition'
+        : 'py-3 rounded-xl text-lg font-black text-stone-700 hover:bg-stone-300/60 transition';
+    }
+
+    function openSettingsModal() {
+      updateNotificationStatusUI();
+      const container = document.getElementById('schedule-inputs-container');
+      container.innerHTML = Object.keys(DEFAULT_SCHEDULE).map(key => {
+        const meta = SLOT_META[key];
+        return `
+          <div class="flex items-center justify-between bg-stone-50 border border-stone-200 rounded-2xl px-4 py-3">
+            <label for="time-${key}" class="text-lg font-black text-stone-800 flex items-center gap-2">
+              <span>${meta.icon}</span><span>${meta.label}</span>
+            </label>
+            <input id="time-${key}" type="time" value="${appState.schedule[key] || DEFAULT_SCHEDULE[key]}" class="text-xl font-black text-emerald-900 bg-white border-2 border-emerald-300 rounded-xl px-3 py-1.5" />
+          </div>
+        `;
+      }).join('');
+      openModal('settings-modal');
+    }
+
+    function saveSettings() {
+      Object.keys(DEFAULT_SCHEDULE).forEach(key => {
+        const input = document.getElementById(`time-${key}`);
+        if (input && input.value) {
+          appState.schedule[key] = input.value;
+        }
+      });
+      saveState();
+      closeModal('settings-modal');
+      renderTodayTab();
+      showToast('✅ 作息時間已更新！');
+    }
+
+    function openModal(id) {
+      document.getElementById(id).classList.remove('hidden');
+    }
+
+    function closeModal(id) {
+      document.getElementById(id).classList.add('hidden');
+    }
+
+    function openConfirmModal(msg, onConfirm) {
+      document.getElementById('confirm-modal-msg').textContent = msg;
+      confirmCallback = onConfirm;
+      document.getElementById('confirm-modal-ok').onclick = () => {
+        closeModal('confirm-modal');
+        if (typeof confirmCallback === 'function') confirmCallback();
+      };
+      openModal('confirm-modal');
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = document.getElementById('toast-box');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        el.classList.add('hidden');
+      }, 3200);
+    }
+
+    // 安全性跳脫函式
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function escapeJs(str) {
+      return String(str || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\n/g, ' ');
+    }
+
+    // =========================================================================
+    // 7. 啟動應用程式
+    // =========================================================================
+    window.addEventListener('DOMContentLoaded', () => {
+      registerDynamicManifest();
+      loadState();
+      renderAll();
+      // 預載語音清單
+      if ('speechSynthesis' in window) {
+        window.speechSynthesis.getVoices();
+      }
+      // 每 30 秒檢查一次吃藥與回診提醒
+      checkScheduledReminders();
+      setInterval(checkScheduledReminders, 30000);
+    });
+  </script>
+</body>
+</html>
